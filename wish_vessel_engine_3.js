@@ -43,10 +43,21 @@
     const ctx = getAudioCtx();
     if (!ctx) return;
     if (kind === "crack") {
-      // Muted melancholic descending tone + faint glass tick
-      playTone(ctx, 392.0, 0.00, 0.24, "triangle", 0.09);
-      playTone(ctx, 311.1, 0.11, 0.34, "sine", 0.08);
-      playTone(ctx, 233.1, 0.22, 0.45, "sine", 0.06);
+      // Sharp glass fracture tick + muted melancholic descending tones
+      playTone(ctx, 2637.0, 0.00, 0.055, "square", 0.045);
+      playTone(ctx, 1864.7, 0.03, 0.075, "triangle", 0.055);
+      playTone(ctx, 392.0,  0.07, 0.26,  "triangle", 0.085);
+      playTone(ctx, 311.1,  0.17, 0.36,  "sine", 0.075);
+      playTone(ctx, 233.1,  0.29, 0.48,  "sine", 0.06);
+      return;
+    }
+    if (kind === "heal") {
+      // Warm luminous crystal-mending ascending arpeggio (C5 - G5 - B5 - D6 - E6 - G6 - C7)
+      const notes = [523.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98, 2093.0];
+      notes.forEach((f, i) => {
+        playTone(ctx, f, i * 0.075, 0.68, "sine", 0.08);
+        playTone(ctx, f * 2, i * 0.075, 0.26, "triangle", 0.02);
+      });
       return;
     }
     if (kind === "candy") {
@@ -426,7 +437,7 @@
     return Array.from({ length: totalSlots }, (_, i) => fallback[i % fallback.length]);
   }
 
-  function renderVesselSVG(pct, mix, darkCracks, gradId) {
+  function renderVesselSVG(pct, mix, darkCracks, gradId, fx) {
     const tier = getTier(pct);
     const fillH = Math.round((clamp(pct, 0, 100) / 100) * 46);
     const fillY = 84 - fillH;
@@ -456,7 +467,7 @@
       })
       .join("");
 
-    const sparkles = pct >= 20 ? `
+    const sparkles = (pct >= 20 && fx !== "crack") ? `
       <g class="wv-twinkle">
         <rect x="8" y="34" width="2" height="6" fill="#ffd97d"/>
         <rect x="6" y="36" width="6" height="2" fill="#ffd97d"/>
@@ -468,13 +479,102 @@
         <rect x="9" y="71" width="4" height="2" fill="#9ed0ff"/>
       </g>` : "";
 
-    const crackMarkup = darkCracks ? `
-      <rect x="57" y="41" width="2" height="4" fill="#6b5b7b"/>
-      <rect x="55" y="45" width="2" height="4" fill="#6b5b7b"/>
-      <rect x="57" y="49" width="2" height="3" fill="#6b5b7b"/>` : "";
+    // Pixel crack & fracture effects (for fx:"crack", fx:"heal", or persistent hairline crack)
+    let fxOverlay = "";
+    if (fx === "crack") {
+      fxOverlay = `
+      <!-- Cold dim pulse across belly -->
+      <rect class="wv-crack-flash" x="15" y="34" width="52" height="52" fill="#5e4c78" fill-opacity="0"/>
+      <!-- Stepped jagged pixel fracture spreading across glass -->
+      <g class="wv-crack-seg wv-cs1">
+        <rect x="63" y="37" width="2" height="3" fill="#4f3e66"/>
+        <rect x="61" y="40" width="2" height="4" fill="#4f3e66"/>
+        <rect x="63" y="40" width="1" height="3" fill="#e5dcf2"/>
+      </g>
+      <g class="wv-crack-seg wv-cs2">
+        <rect x="59" y="44" width="2" height="4" fill="#4f3e66"/>
+        <rect x="57" y="48" width="2" height="4" fill="#4f3e66"/>
+        <rect x="61" y="44" width="1" height="4" fill="#e5dcf2"/>
+        <!-- Fork branch right -->
+        <rect x="61" y="48" width="2" height="2" fill="#6b5b7b"/>
+        <rect x="63" y="50" width="2" height="3" fill="#6b5b7b"/>
+      </g>
+      <g class="wv-crack-seg wv-cs3">
+        <rect x="55" y="52" width="2" height="4" fill="#4f3e66"/>
+        <rect x="53" y="56" width="2" height="4" fill="#4f3e66"/>
+        <rect x="57" y="52" width="1" height="4" fill="#e5dcf2"/>
+      </g>
+      <g class="wv-crack-seg wv-cs4">
+        <rect x="51" y="60" width="2" height="3" fill="#5f4e78"/>
+        <rect x="49" y="63" width="2" height="4" fill="#5f4e78"/>
+        <rect x="53" y="60" width="1" height="3" fill="#e5dcf2"/>
+      </g>
+      <!-- Tiny detached pixel glass glints & ash dust drifting down -->
+      <rect class="wv-shard wv-sh1" x="62" y="42" width="2" height="2" fill="#ffffff"/>
+      <rect class="wv-shard wv-sh2" x="58" y="49" width="2" height="2" fill="#d8cee8"/>
+      <rect class="wv-shard wv-sh3" x="54" y="55" width="2" height="2" fill="#9c8cb8"/>
+      <rect class="wv-shard wv-sh4" x="69" y="46" width="2" height="2" fill="#c7b8de"/>`;
+    } else if (fx === "heal") {
+      fxOverlay = `
+      <!-- Rising luminous mending sheen inside glass belly -->
+      <clipPath id="${gradId}_clip">
+        <rect x="16" y="34" width="50" height="52"/>
+      </clipPath>
+      <g clip-path="url(#${gradId}_clip)">
+        <rect class="wv-heal-wave" x="16" y="84" width="50" height="10" fill="#fff6c7" fill-opacity="0.72"/>
+        <rect class="wv-heal-wave wv-hw2" x="16" y="86" width="50" height="5" fill="#ffb8cf" fill-opacity="0.55"/>
+      </g>
+      <!-- Old hairline crack turning warm gold (kintsugi light) and stitching closed bottom-up -->
+      <g class="wv-mend-seg wv-ms1">
+        <rect x="51" y="60" width="2" height="3" fill="#ffd460"/>
+        <rect x="49" y="63" width="2" height="4" fill="#fff6c7"/>
+      </g>
+      <g class="wv-mend-seg wv-ms2">
+        <rect x="55" y="52" width="2" height="4" fill="#ffd460"/>
+        <rect x="53" y="56" width="2" height="4" fill="#fff6c7"/>
+      </g>
+      <g class="wv-mend-seg wv-ms3">
+        <rect x="59" y="44" width="2" height="4" fill="#ffd460"/>
+        <rect x="57" y="48" width="2" height="4" fill="#fff6c7"/>
+        <rect x="61" y="48" width="2" height="2" fill="#ffe699"/>
+      </g>
+      <g class="wv-mend-seg wv-ms4">
+        <rect x="63" y="37" width="2" height="3" fill="#ffd460"/>
+        <rect x="61" y="40" width="2" height="4" fill="#fff6c7"/>
+      </g>
+      <!-- Ascending golden & pastel healing pixel sparkles -->
+      <g class="wv-hspark wv-hs1">
+        <rect x="26" y="66" width="2" height="6" fill="#fff6c7"/>
+        <rect x="24" y="68" width="6" height="2" fill="#fff6c7"/>
+      </g>
+      <g class="wv-hspark wv-hs2">
+        <rect x="56" y="54" width="2" height="6" fill="#ffd460"/>
+        <rect x="54" y="56" width="6" height="2" fill="#ffd460"/>
+      </g>
+      <g class="wv-hspark wv-hs3">
+        <rect x="40" y="60" width="2" height="4" fill="#ff9ebb"/>
+        <rect x="39" y="61" width="4" height="2" fill="#ff9ebb"/>
+      </g>
+      <g class="wv-hspark wv-hs4">
+        <rect x="70" y="48" width="2" height="6" fill="#ffd97d"/>
+        <rect x="68" y="50" width="6" height="2" fill="#ffd97d"/>
+      </g>
+      <g class="wv-hspark wv-hs5">
+        <rect x="10" y="56" width="2" height="4" fill="#a8e6cf"/>
+        <rect x="9" y="57" width="4" height="2" fill="#a8e6cf"/>
+      </g>`;
+    } else if (darkCracks) {
+      fxOverlay = `
+      <rect x="61" y="40" width="2" height="4" fill="#6b5b7b"/>
+      <rect x="59" y="44" width="2" height="4" fill="#6b5b7b"/>
+      <rect x="57" y="48" width="2" height="4" fill="#6b5b7b"/>
+      <rect x="55" y="52" width="2" height="3" fill="#7c6c8e"/>`;
+    }
+
+    const svgFxClass = fx === "crack" ? " wv-jar-fx-crack" : fx === "heal" ? " wv-jar-fx-heal" : "";
 
     return `
-    <svg class="wv-jar-svg" viewBox="0 0 82 98" width="164" height="196" shape-rendering="crispEdges" aria-label="Bình Nguyện Lực">
+    <svg class="wv-jar-svg${svgFxClass}" viewBox="0 0 82 98" width="164" height="196" shape-rendering="crispEdges" aria-label="Bình Nguyện Lực">
       <defs>
         <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="${tier.liquid1}" stop-opacity="0.58"/>
@@ -504,10 +604,10 @@
       <rect x="17" y="86" width="48" height="4" fill="#e4f2f7"/>
       ${fillH > 0 ? `<rect x="17" y="${fillY}" width="48" height="${fillH}" fill="url(#${gradId})"/><rect x="17" y="${fillY}" width="48" height="2" fill="#ffffff" fill-opacity="0.58"/>` : ""}
       ${candyMarkup}
-      ${crackMarkup}
       <rect x="19" y="36" width="3" height="34" fill="#ffffff" fill-opacity="0.72"/>
       <rect x="19" y="74" width="3" height="6" fill="#ffffff" fill-opacity="0.65"/>
       <rect x="60" y="38" width="2" height="24" fill="#d8ecf5" fill-opacity="0.7"/>
+      ${fxOverlay}
       <rect x="17" y="26" width="8" height="2" fill="#6e5a65"/>
       <rect x="57" y="26" width="8" height="2" fill="#6e5a65"/>
       <rect x="15" y="28" width="2" height="6" fill="#6e5a65"/>
@@ -648,6 +748,85 @@
       .wv-jar-svg{display:block;image-rendering:pixelated;}
       @keyframes wvPulse{0%,100%{opacity:1;}50%{opacity:0.45;}}
       .wv-twinkle{animation:wvPulse 2.4s ease-in-out infinite;}
+      /* Jar Cracking Animation */
+      @keyframes wvJarCrackShake{
+        0%{transform:translate(0,0) rotate(0deg);}
+        14%{transform:translate(-4px,1px) rotate(-2.5deg);}
+        28%{transform:translate(4px,-1px) rotate(2.5deg);}
+        44%{transform:translate(-3px,1px) rotate(-1.6deg);}
+        62%{transform:translate(2px,0) rotate(1deg);}
+        80%{transform:translate(-1px,0) rotate(-0.4deg);}
+        100%{transform:translate(0,0) rotate(0deg);}
+      }
+      @keyframes wvCrackFlash{
+        0%{fill-opacity:0;}
+        18%{fill-opacity:0.42;}
+        55%{fill-opacity:0.14;}
+        100%{fill-opacity:0;}
+      }
+      @keyframes wvCrackPop{
+        0%{opacity:0;filter:brightness(2.2);}
+        40%{opacity:1;filter:brightness(1.8);}
+        100%{opacity:1;filter:brightness(1);}
+      }
+      @keyframes wvShardFall{
+        0%{opacity:0;transform:translate(0,0);}
+        15%{opacity:1;transform:translate(2px,-2px);}
+        100%{opacity:0;transform:translate(6px,26px);}
+      }
+      .wv-jar-fx-crack{animation:wvJarCrackShake 0.58s steps(6,end) both;}
+      .wv-crack-flash{animation:wvCrackFlash 0.9s ease-out both;}
+      .wv-crack-seg{opacity:0;animation:wvCrackPop 0.22s steps(2,end) forwards;}
+      .wv-cs1{animation-delay:0.06s;}
+      .wv-cs2{animation-delay:0.18s;}
+      .wv-cs3{animation-delay:0.30s;}
+      .wv-cs4{animation-delay:0.42s;}
+      .wv-shard{opacity:0;animation:wvShardFall 0.95s ease-in forwards;}
+      .wv-sh1{animation-delay:0.14s;}
+      .wv-sh2{animation-delay:0.26s;}
+      .wv-sh3{animation-delay:0.38s;}
+      .wv-sh4{animation-delay:0.22s;}
+      .wv-vessel-crack{border-color:#b8a7cf !important;background:rgba(249,246,253,0.95) !important;}
+      .wv-vessel-heal{border-color:#f6c68a !important;box-shadow:inset 0 0 0 3px #fff9ec, 0 0 18px rgba(255,212,118,0.28) !important;}
+      /* Jar Healing / Kintsugi Mending Animation */
+      @keyframes wvJarHealBreath{
+        0%{transform:translateY(0) scale(0.98);filter:drop-shadow(0 4px 8px rgba(255,212,96,0.25));}
+        45%{transform:translateY(-4px) scale(1.03);filter:drop-shadow(0 8px 18px rgba(255,212,96,0.78));}
+        100%{transform:translateY(0) scale(1);filter:drop-shadow(0 6px 14px var(--jar-glow, rgba(255,170,196,0.52)));}
+      }
+      @keyframes wvHealWaveRise{
+        0%{transform:translateY(4px);opacity:0;}
+        20%{opacity:0.85;}
+        80%{opacity:0.65;}
+        100%{transform:translateY(-54px);opacity:0;}
+      }
+      @keyframes wvCrackMend{
+        0%{opacity:0.95;filter:brightness(0.45) saturate(0.2);}
+        38%{opacity:1;filter:brightness(1.75) drop-shadow(0 0 3px #ffd460);}
+        75%{opacity:0.85;filter:brightness(2.1);}
+        100%{opacity:0;filter:brightness(2.4);}
+      }
+      @keyframes wvHealSparkleRise{
+        0%{opacity:0;transform:translateY(8px) scale(0.8);}
+        30%{opacity:1;transform:translateY(0px) scale(1.1);}
+        75%{opacity:0.9;transform:translateY(-14px) scale(1);}
+        100%{opacity:0;transform:translateY(-24px) scale(0.7);}
+      }
+      .wv-jar-fx-heal{animation:wvJarHealBreath 1.75s ease-in-out both;}
+      .wv-heal-wave{animation:wvHealWaveRise 1.55s ease-out 0.15s both;}
+      .wv-hw2{animation-delay:0.32s;}
+      .wv-mend-seg{animation:wvCrackMend 1.15s ease-in-out forwards;}
+      .wv-ms1{animation-delay:0.12s;}
+      .wv-ms2{animation-delay:0.32s;}
+      .wv-ms3{animation-delay:0.52s;}
+      .wv-ms4{animation-delay:0.72s;}
+      .wv-hspark{opacity:0;transform-box:fill-box;transform-origin:center;animation:wvHealSparkleRise 1.45s ease-out forwards;}
+      .wv-hs1{animation-delay:0.20s;}
+      .wv-hs2{animation-delay:0.38s;}
+      .wv-hs3{animation-delay:0.56s;}
+      .wv-hs4{animation-delay:0.72s;}
+      .wv-hs5{animation-delay:0.86s;}
+      .wv-jar-fx-tip{margin-top:5px;font-family:'Space Mono',monospace;font-size:10px;color:#9d6b7c;}
       .wv-vessel-title{font-family:'Silkscreen','Space Mono',monospace;font-size:13px;font-weight:700;letter-spacing:0.6px;color:#b84b6e;margin-top:4px;}
       .wv-vessel-stat{font-family:'Space Mono',monospace;font-size:11.5px;font-weight:700;color:#6e453b;margin-top:4px;}
       .wv-tier-pill{display:inline-block;margin-top:4px;padding:1px 10px;border-radius:999px;background:#fff0f5;border:1px solid #f4c2d2;color:#b84b6e;font-size:11px;font-weight:700;}
@@ -787,9 +966,26 @@
       : Math.round((candies / maxCandies) * 1000) / 10;
     const delta = vessel.delta || "";
     const deltaNeg = String(delta).trim().startsWith("-");
+    const rawFx = String(vessel.fx || DATA.fx || "").toLowerCase();
+    const fx =
+      rawFx === "crack" || rawFx === "heal" || rawFx === "normal"
+        ? rawFx
+        : deltaNeg
+          ? "crack"
+          : (vessel.mended || /hồi phục|hàn gắn|lành lại/i.test(delta))
+            ? "heal"
+            : "normal";
     const tier = getTier(pct);
     const history = Array.isArray(vessel.history) ? vessel.history : [];
     const candyMix = vessel.candyMix || null;
+    const jarSound = fx === "crack" ? "crack" : fx === "heal" ? "heal" : "candy";
+    const colFxClass = fx === "crack" ? " wv-vessel-crack" : fx === "heal" ? " wv-vessel-heal" : "";
+    const jarTip =
+      fx === "crack"
+        ? "♪ Chạm vào bình để xem lại vết rạn & nghe âm vang"
+        : fx === "heal"
+          ? "♪ Chạm vào bình để xem lại ánh hàn gắn & nghe âm vang"
+          : "";
 
     const letters = Array.isArray(DATA.letters) && DATA.letters.length
       ? DATA.letters
@@ -798,10 +994,11 @@
         : [];
 
     const vesselPanel = `
-      <div class="wv-vessel-col">
-        <div class="wv-jar-stage" data-wv-sound="${deltaNeg ? "crack" : "candy"}" style="--jar-glow:${tier.glow}" title="Chạm nhẹ vào bình để nghe tiếng kẹo">
-          ${renderVesselSVG(pct, candyMix, deltaNeg || pct < 15, gradId)}
+      <div class="wv-vessel-col${colFxClass}">
+        <div class="wv-jar-stage" data-wv-sound="${jarSound}" data-wv-fx="${fx}" style="--jar-glow:${fx === "crack" ? "rgba(107,91,123,0.42)" : fx === "heal" ? "rgba(255,212,96,0.72)" : tier.glow}" title="Chạm nhẹ vào bình để nghe âm vang & phát lại hiệu ứng">
+          ${renderVesselSVG(pct, candyMix, Boolean(vessel.cracked) || deltaNeg || pct < 15, gradId, fx)}
         </div>
+        ${jarTip ? `<div class="wv-jar-fx-tip">${esc(jarTip)}</div>` : ""}
         <div class="wv-vessel-title">BÌNH NGUYỆN LỰC</div>
         <div class="wv-vessel-stat">[${candies} / ${maxCandies} Viên] · ${pct}%</div>
         <div class="wv-tier-pill">${esc(vessel.tierLabel || tier.name)}</div>
@@ -844,7 +1041,14 @@
     const jarStage = rootEl.querySelector("[data-wv-sound]");
     if (jarStage) {
       jarStage.addEventListener("click", () => {
-        playWishSound(jarStage.getAttribute("data-wv-sound") || "candy");
+        const snd = jarStage.getAttribute("data-wv-sound") || "candy";
+        playWishSound(snd);
+        // Cleanly restart pixel crack/heal SVG animation on tap without any HTML buttons
+        const oldSvg = jarStage.querySelector("svg");
+        if (oldSvg) {
+          const fresh = oldSvg.cloneNode(true);
+          oldSvg.parentNode.replaceChild(fresh, oldSvg);
+        }
       });
     }
   }
