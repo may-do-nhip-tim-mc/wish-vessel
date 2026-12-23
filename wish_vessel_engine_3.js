@@ -825,7 +825,7 @@
         </div>
       </div>`;
 
-    const cmdHint = DATA.hint || "Gõ /descend [#ID] để giáng trần · /nudge [#ID] để đổi duyên phận · /vessel để soi bình";
+    const cmdHint = DATA.hint || "Gõ /descend [#ID] để giáng trần · /omen [#ID] để gửi điềm trời · /vessel để soi bình";
     const bodyHtml =
       view === "vessel"
         ? `<div class="wv-grid wv-grid-single">${vesselPanel}</div>`
