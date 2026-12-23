@@ -1,0 +1,856 @@
+(function () {
+  const DEFAULT_DATA = window.WISH_VESSEL;
+  const DEFAULT_ROOT = document.getElementById("wish-vessel-root");
+
+  const esc = (v) =>
+    String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(Number(n)) ? Number(n) : lo));
+
+  // Web Audio API Synthesizer (no external .mp3 needed; plays gentle music-box / glass chimes on tap)
+  let audioCtx = null;
+  function getAudioCtx() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      try { audioCtx.resume(); } catch (_) {}
+    }
+    return audioCtx;
+  }
+
+  function playTone(ctx, freq, startOffset, duration, type, peakGain) {
+    const t0 = ctx.currentTime + startOffset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(freq, t0);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(peakGain || 0.12, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.03);
+  }
+
+  function playWishSound(kind) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    if (kind === "crack") {
+      // Muted melancholic descending tone + faint glass tick
+      playTone(ctx, 392.0, 0.00, 0.24, "triangle", 0.09);
+      playTone(ctx, 311.1, 0.11, 0.34, "sine", 0.08);
+      playTone(ctx, 233.1, 0.22, 0.45, "sine", 0.06);
+      return;
+    }
+    if (kind === "candy") {
+      // Sparkling pastel glass konpeito chime (C6 - E6 - G6 - B6 - C7)
+      const notes = [1046.5, 1318.5, 1568.0, 1975.5, 2093.0];
+      notes.forEach((f, i) => {
+        playTone(ctx, f, i * 0.065, 0.52, "sine", 0.085);
+        playTone(ctx, f * 2, i * 0.065, 0.22, "triangle", 0.022);
+      });
+      return;
+    }
+    // Default "item": Warm celesta / music-box arpeggio (F5 - A5 - C6 - E6)
+    const notes = [698.46, 880.0, 1046.5, 1318.51];
+    notes.forEach((f, i) => {
+      playTone(ctx, f, i * 0.085, 0.65, "sine", 0.09);
+      playTone(ctx, f * 2, i * 0.085, 0.26, "triangle", 0.025);
+    });
+  }
+
+  // 6 Vessel Tiers (0..100% of 1000 candies)
+  const TIERS = [
+    { min: 0,   max: 19,  name: "Tàn Tro Lạnh",        sub: "Ánh nguyện mỏng manh giữa đêm dài",      liquid1: "#8ea0c9", liquid2: "#6b7aa1", glow: "rgba(125,145,196,0.34)" },
+    { min: 20,  max: 39,  name: "Đốm Lửa Mỏng",        sub: "Vài mảnh thiện ý vừa nhóm lên",          liquid1: "#d6a4c4", liquid2: "#9f87c4", glow: "rgba(199,151,196,0.40)" },
+    { min: 40,  max: 59,  name: "Sương Sớm Ấm",        sub: "Hơi ấm nhân gian bắt đầu lan ra",        liquid1: "#f9b4c8", liquid2: "#d8a8e8", glow: "rgba(249,172,200,0.48)" },
+    { min: 60,  max: 79,  name: "Nắng Chiều Dịu",      sub: "Nguyện lực ấm áp đang chảy đều",         liquid1: "#ff9ebb", liquid2: "#ffd98e", glow: "rgba(255,170,196,0.58)" },
+    { min: 80,  max: 99,  name: "Trời Sao Rạng",       sub: "Ngàn viên nguyện sáng rực trong bình",   liquid1: "#ff8fb8", liquid2: "#ffe68a", glow: "rgba(255,198,138,0.68)" },
+    { min: 100, max: 999, name: "Bình Tràn Nguyện Ước", sub: "Thế gian dịu lại dưới ánh sáng tròn đầy", liquid1: "#ff7aa8", liquid2: "#fff09c", glow: "rgba(255,222,130,0.80)" }
+  ];
+
+  // 5 Impact-Tier Candy Colors
+  const CANDY_PALETTE = {
+    ash:  { c: "#b4c0d9", hi: "#edf1fa", rim: "#7c89a6", label: "Bạc Sương" },
+    mint: { c: "#93e5c4", hi: "#e6fcf3", rim: "#59a888", label: "Bạc Hà" },
+    sky:  { c: "#9ed0ff", hi: "#e8f5ff", rim: "#5b93c9", label: "Lam Trời" },
+    rose: { c: "#ff95b8", hi: "#ffe6ef", rim: "#c45b7e", label: "Hồng Đào" },
+    gold: { c: "#ffd460", hi: "#fff9d6", rim: "#c48d2b", label: "Vàng Sao" }
+  };
+
+  const getTier = (pct) => TIERS.find((t) => pct >= t.min && pct <= t.max) || TIERS[0];
+
+  // Pixel floral vines
+  const SVG_VINE_TR = `
+  <svg class="wv-vine wv-vine-tr" viewBox="0 0 64 56" width="84" height="74" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="6" y="8" width="12" height="2" fill="#89a878"/>
+    <rect x="16" y="6" width="14" height="2" fill="#89a878"/>
+    <rect x="28" y="8" width="14" height="2" fill="#779667"/>
+    <rect x="40" y="10" width="10" height="2" fill="#779667"/>
+    <rect x="48" y="12" width="4" height="12" fill="#89a878"/>
+    <rect x="50" y="22" width="4" height="14" fill="#779667"/>
+    <rect x="52" y="34" width="2" height="12" fill="#89a878"/>
+    <rect x="10" y="4" width="4" height="4" fill="#a9c995"/>
+    <rect x="12" y="2" width="4" height="2" fill="#c3deb0"/>
+    <rect x="24" y="10" width="6" height="4" fill="#a9c995"/>
+    <rect x="26" y="14" width="4" height="2" fill="#779667"/>
+    <rect x="42" y="20" width="6" height="4" fill="#a9c995"/>
+    <rect x="54" y="28" width="6" height="4" fill="#a9c995"/>
+    <rect x="56" y="32" width="4" height="2" fill="#779667"/>
+    <rect x="46" y="38" width="6" height="4" fill="#c3deb0"/>
+    <rect x="38" y="4" width="14" height="14" fill="#b86b77"/>
+    <rect x="40" y="2" width="10" height="2" fill="#b86b77"/>
+    <rect x="40" y="18" width="10" height="2" fill="#b86b77"/>
+    <rect x="36" y="6" width="2" height="10" fill="#b86b77"/>
+    <rect x="52" y="6" width="2" height="10" fill="#b86b77"/>
+    <rect x="40" y="4" width="10" height="12" fill="#ffb3c6"/>
+    <rect x="38" y="6" width="14" height="8" fill="#ffb3c6"/>
+    <rect x="40" y="6" width="10" height="8" fill="#ff8fab"/>
+    <rect x="42" y="8" width="6" height="4" fill="#ffe0ea"/>
+    <rect x="44" y="9" width="2" height="2" fill="#ff6b93"/>
+    <rect x="18" y="2" width="8" height="8" fill="#ffb3c6"/>
+    <rect x="20" y="0" width="4" height="2" fill="#d48496"/>
+    <rect x="20" y="10" width="4" height="2" fill="#d48496"/>
+    <rect x="16" y="4" width="2" height="4" fill="#d48496"/>
+    <rect x="26" y="4" width="2" height="4" fill="#d48496"/>
+    <rect x="20" y="4" width="4" height="4" fill="#fff1b8"/>
+    <rect x="48" y="22" width="8" height="8" fill="#ffd1df"/>
+    <rect x="50" y="20" width="4" height="2" fill="#d48496"/>
+    <rect x="50" y="30" width="4" height="2" fill="#d48496"/>
+    <rect x="50" y="24" width="4" height="4" fill="#ffe699"/>
+    <rect x="50" y="44" width="6" height="6" fill="#ff9ebb"/>
+    <rect x="52" y="46" width="2" height="2" fill="#fff0f5"/>
+  </svg>`;
+
+  const SVG_VINE_BL = `
+  <svg class="wv-vine wv-vine-bl" viewBox="0 0 64 48" width="82" height="62" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="8" y="6" width="2" height="16" fill="#89a878"/>
+    <rect x="10" y="20" width="4" height="14" fill="#779667"/>
+    <rect x="14" y="32" width="16" height="4" fill="#89a878"/>
+    <rect x="28" y="34" width="18" height="2" fill="#779667"/>
+    <rect x="44" y="32" width="12" height="2" fill="#89a878"/>
+    <rect x="2" y="14" width="6" height="4" fill="#a9c995"/>
+    <rect x="14" y="22" width="6" height="4" fill="#c3deb0"/>
+    <rect x="24" y="26" width="6" height="4" fill="#a9c995"/>
+    <rect x="36" y="36" width="6" height="4" fill="#a9c995"/>
+    <rect x="48" y="28" width="6" height="4" fill="#c3deb0"/>
+    <rect x="8" y="26" width="12" height="12" fill="#b86b77"/>
+    <rect x="10" y="24" width="8" height="2" fill="#b86b77"/>
+    <rect x="10" y="38" width="8" height="2" fill="#b86b77"/>
+    <rect x="6" y="28" width="2" height="8" fill="#b86b77"/>
+    <rect x="20" y="28" width="2" height="8" fill="#b86b77"/>
+    <rect x="10" y="26" width="8" height="12" fill="#ffc2d4"/>
+    <rect x="8" y="28" width="12" height="8" fill="#ffc2d4"/>
+    <rect x="12" y="30" width="4" height="4" fill="#fff0a6"/>
+    <rect x="30" y="30" width="8" height="8" fill="#ffffff"/>
+    <rect x="32" y="28" width="4" height="2" fill="#d8a2b2"/>
+    <rect x="32" y="38" width="4" height="2" fill="#d8a2b2"/>
+    <rect x="28" y="32" width="2" height="4" fill="#d8a2b2"/>
+    <rect x="38" y="32" width="2" height="4" fill="#d8a2b2"/>
+    <rect x="32" y="32" width="4" height="4" fill="#ffd97d"/>
+    <rect x="4" y="4" width="6" height="6" fill="#c4ddff"/>
+    <rect x="6" y="6" width="2" height="2" fill="#fff3b0"/>
+  </svg>`;
+
+  const SVG_PIXEL_ENVELOPE = `
+  <svg class="wv-env-ico" viewBox="0 0 24 20" width="28" height="24" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="2" y="5" width="20" height="13" fill="#fffdf9"/>
+    <rect x="4" y="3" width="16" height="4" fill="#ffc4d6"/>
+    <rect x="7" y="1" width="10" height="3" fill="#ffc4d6"/>
+    <rect x="5" y="4" width="14" height="7" fill="#ffffff"/>
+    <rect x="7" y="6" width="8" height="1" fill="#e8b8c6"/>
+    <rect x="7" y="8" width="6" height="1" fill="#e8b8c6"/>
+    <rect x="1" y="5" width="1" height="13" fill="#8b5a4c"/>
+    <rect x="22" y="5" width="1" height="13" fill="#8b5a4c"/>
+    <rect x="2" y="18" width="20" height="1" fill="#8b5a4c"/>
+    <rect x="2" y="5" width="2" height="1" fill="#8b5a4c"/>
+    <rect x="20" y="5" width="2" height="1" fill="#8b5a4c"/>
+    <rect x="4" y="3" width="1" height="2" fill="#8b5a4c"/>
+    <rect x="19" y="3" width="1" height="2" fill="#8b5a4c"/>
+    <rect x="6" y="1" width="12" height="1" fill="#8b5a4c"/>
+    <rect x="5" y="2" width="1" height="1" fill="#8b5a4c"/>
+    <rect x="18" y="2" width="1" height="1" fill="#8b5a4c"/>
+    <rect x="3" y="7" width="2" height="1" fill="#c98b7c"/>
+    <rect x="5" y="8" width="2" height="1" fill="#c98b7c"/>
+    <rect x="7" y="9" width="2" height="1" fill="#c98b7c"/>
+    <rect x="9" y="10" width="6" height="1" fill="#c98b7c"/>
+    <rect x="15" y="9" width="2" height="1" fill="#c98b7c"/>
+    <rect x="17" y="8" width="2" height="1" fill="#c98b7c"/>
+    <rect x="19" y="7" width="2" height="1" fill="#c98b7c"/>
+    <rect x="11" y="10" width="2" height="2" fill="#ff759f"/>
+  </svg>`;
+
+  // ============================================================================
+  // 18 HANDCRAFTED PIXEL-ART SPRITES (32x32 grid, zoomed cleanly for Item/Candy!)
+  // ============================================================================
+  function renderCandySprite(tierKey, cracked) {
+    const pal = CANDY_PALETTE[tierKey] || CANDY_PALETTE.rose;
+    const body = cracked ? "#8e84a3" : pal.c;
+    const hi = cracked ? "#d5cfe3" : pal.hi;
+    const rim = cracked ? "#4b415e" : pal.rim;
+    const crackLine = cracked
+      ? `<rect x="16" y="9" width="2" height="4" fill="#3a304c"/>
+         <rect x="14" y="13" width="2" height="4" fill="#3a304c"/>
+         <rect x="16" y="17" width="2" height="5" fill="#3a304c"/>`
+      : `<rect x="13" y="11" width="4" height="3" fill="${hi}"/>
+         <rect x="12" y="13" width="2" height="3" fill="#ffffff"/>
+         <rect x="22" y="6" width="2" height="2" fill="#ffd97d"/>
+         <rect x="6" y="22" width="2" height="2" fill="#ffb3c6"/>`;
+    return `
+      <!-- Soft shadow -->
+      <rect x="9" y="27" width="14" height="2" fill="#f0cdd8"/>
+      <!-- Konpeito spiky star outline -->
+      <rect x="14" y="3" width="4" height="2" fill="${rim}"/>
+      <rect x="12" y="5" width="2" height="3" fill="${rim}"/>
+      <rect x="18" y="5" width="2" height="3" fill="${rim}"/>
+      <rect x="7" y="8" width="5" height="2" fill="${rim}"/>
+      <rect x="20" y="8" width="5" height="2" fill="${rim}"/>
+      <rect x="5" y="10" width="2" height="4" fill="${rim}"/>
+      <rect x="25" y="10" width="2" height="4" fill="${rim}"/>
+      <rect x="3" y="14" width="2" height="4" fill="${rim}"/>
+      <rect x="27" y="14" width="2" height="4" fill="${rim}"/>
+      <rect x="5" y="18" width="2" height="4" fill="${rim}"/>
+      <rect x="25" y="18" width="2" height="4" fill="${rim}"/>
+      <rect x="7" y="22" width="5" height="2" fill="${rim}"/>
+      <rect x="20" y="22" width="5" height="2" fill="${rim}"/>
+      <rect x="12" y="24" width="2" height="2" fill="${rim}"/>
+      <rect x="18" y="24" width="2" height="2" fill="${rim}"/>
+      <rect x="14" y="25" width="4" height="2" fill="${rim}"/>
+      <!-- Konpeito fill -->
+      <rect x="14" y="5" width="4" height="20" fill="${body}"/>
+      <rect x="12" y="8" width="8" height="16" fill="${body}"/>
+      <rect x="7" y="10" width="18" height="12" fill="${body}"/>
+      <rect x="5" y="14" width="22" height="4" fill="${body}"/>
+      <!-- Cute glossy facets -->
+      <rect x="14" y="7" width="4" height="2" fill="${hi}"/>
+      <rect x="9" y="12" width="3" height="2" fill="${hi}"/>
+      <rect x="19" y="19" width="3" height="2" fill="${rim}" fill-opacity="0.28"/>
+      ${crackLine}`;
+  }
+
+  const PIXEL_ITEMS = {
+    candy_ash:   () => renderCandySprite("ash", false),
+    candy_mint:  () => renderCandySprite("mint", false),
+    candy_sky:   () => renderCandySprite("sky", false),
+    candy_rose:  () => renderCandySprite("rose", false),
+    candy_gold:  () => renderCandySprite("gold", false),
+    candy_crack: () => renderCandySprite("ash", true),
+
+    cassette: () => `
+      <rect x="5" y="25" width="22" height="2" fill="#f0cdd8"/>
+      <rect x="4" y="8" width="24" height="16" fill="#6e453b"/>
+      <rect x="5" y="9" width="22" height="14" fill="#4b4757"/>
+      <rect x="7" y="10" width="18" height="6" fill="#fff6eb"/>
+      <rect x="7" y="10" width="18" height="2" fill="#ff9ebb"/>
+      <rect x="9" y="13" width="14" height="1" fill="#cfa2b0"/>
+      <rect x="8" y="17" width="16" height="4" fill="#2e2a38"/>
+      <rect x="10" y="18" width="2" height="2" fill="#fff6eb"/>
+      <rect x="20" y="18" width="2" height="2" fill="#fff6eb"/>
+      <rect x="13" y="18" width="6" height="2" fill="#7d728f"/>
+      <rect x="9" y="22" width="14" height="1" fill="#7d728f"/>`,
+
+    spool: () => `
+      <rect x="9" y="26" width="14" height="2" fill="#f0cdd8"/>
+      <rect x="8" y="6" width="16" height="4" fill="#8b5a4c"/>
+      <rect x="9" y="7" width="14" height="2" fill="#d9a679"/>
+      <rect x="8" y="22" width="16" height="4" fill="#8b5a4c"/>
+      <rect x="9" y="23" width="14" height="2" fill="#d9a679"/>
+      <rect x="10" y="10" width="12" height="12" fill="#c93e5d"/>
+      <rect x="11" y="10" width="10" height="12" fill="#f25f7c"/>
+      <rect x="12" y="11" width="3" height="10" fill="#ff94aa"/>
+      <rect x="10" y="13" width="12" height="1" fill="#b83250"/>
+      <rect x="10" y="16" width="12" height="1" fill="#b83250"/>
+      <rect x="10" y="19" width="12" height="1" fill="#b83250"/>
+      <rect x="22" y="18" width="3" height="2" fill="#f25f7c"/>
+      <rect x="24" y="20" width="2" height="4" fill="#f25f7c"/>
+      <rect x="22" y="24" width="3" height="1" fill="#f25f7c"/>`,
+
+    camera: () => `
+      <rect x="6" y="25" width="20" height="2" fill="#f0cdd8"/>
+      <rect x="11" y="7" width="10" height="3" fill="#6e5a65"/>
+      <rect x="12" y="8" width="8" height="2" fill="#d9d2dc"/>
+      <rect x="5" y="10" width="22" height="14" fill="#6e5a65"/>
+      <rect x="6" y="11" width="20" height="4" fill="#e6e1ea"/>
+      <rect x="6" y="15" width="20" height="8" fill="#524a59"/>
+      <rect x="7" y="12" width="3" height="2" fill="#ff8fab"/>
+      <rect x="12" y="13" width="8" height="8" fill="#d9d2dc"/>
+      <rect x="13" y="14" width="6" height="6" fill="#2f3545"/>
+      <rect x="14" y="15" width="2" height="2" fill="#9ed0ff"/>
+      <rect x="17" y="18" width="1" height="1" fill="#ffffff"/>`,
+
+    teacup: () => `
+      <rect x="8" y="26" width="16" height="2" fill="#f0cdd8"/>
+      <rect x="12" y="5" width="2" height="3" fill="#f4b8c8"/>
+      <rect x="17" y="4" width="2" height="4" fill="#f4b8c8"/>
+      <rect x="7" y="11" width="16" height="12" fill="#8b5a4c"/>
+      <rect x="8" y="12" width="14" height="10" fill="#fffdf9"/>
+      <rect x="9" y="12" width="12" height="2" fill="#e2a86f"/>
+      <rect x="10" y="16" width="10" height="2" fill="#ffc2d4"/>
+      <rect x="14" y="16" width="2" height="2" fill="#ff759f"/>
+      <rect x="23" y="13" width="3" height="7" fill="#8b5a4c"/>
+      <rect x="23" y="14" width="2" height="5" fill="#fffdf9"/>
+      <rect x="5" y="23" width="20" height="2" fill="#8b5a4c"/>
+      <rect x="7" y="22" width="16" height="2" fill="#ffe6ef"/>`,
+
+    umbrella: () => `
+      <rect x="10" y="26" width="12" height="2" fill="#f0cdd8"/>
+      <rect x="15" y="5" width="2" height="20" fill="#8b5a4c"/>
+      <rect x="15" y="24" width="5" height="2" fill="#8b5a4c"/>
+      <rect x="19" y="22" width="2" height="3" fill="#8b5a4c"/>
+      <rect x="12" y="7" width="8" height="2" fill="#7aa6d6"/>
+      <rect x="8" y="9" width="16" height="3" fill="#9ed0ff"/>
+      <rect x="5" y="12" width="22" height="4" fill="#7aa6d6"/>
+      <rect x="6" y="11" width="20" height="3" fill="#9ed0ff"/>
+      <rect x="10" y="10" width="4" height="4" fill="#d9eeff"/>
+      <rect x="5" y="15" width="22" height="1" fill="#5b7ea6"/>`,
+
+    letter: () => `
+      <rect x="5" y="25" width="22" height="2" fill="#f0cdd8"/>
+      <rect x="4" y="9" width="24" height="15" fill="#8b5a4c"/>
+      <rect x="5" y="10" width="22" height="13" fill="#fffdf8"/>
+      <rect x="7" y="7" width="18" height="4" fill="#ffc4d6"/>
+      <rect x="10" y="5" width="12" height="3" fill="#ffc4d6"/>
+      <rect x="6" y="11" width="2" height="2" fill="#c98b7c"/>
+      <rect x="8" y="13" width="2" height="2" fill="#c98b7c"/>
+      <rect x="10" y="15" width="2" height="2" fill="#c98b7c"/>
+      <rect x="12" y="17" width="8" height="1" fill="#c98b7c"/>
+      <rect x="20" y="15" width="2" height="2" fill="#c98b7c"/>
+      <rect x="22" y="13" width="2" height="2" fill="#c98b7c"/>
+      <rect x="24" y="11" width="2" height="2" fill="#c98b7c"/>
+      <rect x="14" y="15" width="4" height="4" fill="#ff759f"/>
+      <rect x="15" y="16" width="2" height="2" fill="#ffe0ea"/>`,
+
+    coin: () => `
+      <rect x="9" y="26" width="14" height="2" fill="#f0cdd8"/>
+      <rect x="10" y="6" width="12" height="20" fill="#8b6232"/>
+      <rect x="8" y="8" width="16" height="16" fill="#8b6232"/>
+      <rect x="10" y="8" width="12" height="16" fill="#ffd166"/>
+      <rect x="9" y="10" width="14" height="12" fill="#ffd166"/>
+      <rect x="11" y="10" width="10" height="12" fill="#ffe599"/>
+      <rect x="15" y="12" width="2" height="8" fill="#d99b38"/>
+      <rect x="12" y="15" width="8" height="2" fill="#d99b38"/>
+      <rect x="11" y="9" width="3" height="2" fill="#ffffff"/>`,
+
+    key: () => `
+      <rect x="7" y="25" width="18" height="2" fill="#f0cdd8"/>
+      <rect x="6" y="10" width="10" height="10" fill="#8b6232"/>
+      <rect x="7" y="11" width="8" height="8" fill="#ffd166"/>
+      <rect x="9" y="13" width="4" height="4" fill="#fffdf9"/>
+      <rect x="16" y="13" width="11" height="4" fill="#8b6232"/>
+      <rect x="16" y="14" width="10" height="2" fill="#ffd166"/>
+      <rect x="21" y="17" width="2" height="4" fill="#8b6232"/>
+      <rect x="24" y="17" width="2" height="3" fill="#8b6232"/>`,
+
+    flower: () => `
+      <rect x="10" y="26" width="12" height="2" fill="#f0cdd8"/>
+      <rect x="15" y="14" width="2" height="12" fill="#779667"/>
+      <rect x="11" y="19" width="4" height="3" fill="#a9c995"/>
+      <rect x="17" y="17" width="4" height="3" fill="#a9c995"/>
+      <rect x="12" y="5" width="8" height="12" fill="#b86b77"/>
+      <rect x="9" y="8" width="14" height="6" fill="#b86b77"/>
+      <rect x="13" y="6" width="6" height="10" fill="#ffb3c6"/>
+      <rect x="10" y="9" width="12" height="4" fill="#ffb3c6"/>
+      <rect x="14" y="9" width="4" height="4" fill="#ffe68a"/>`,
+
+    bread: () => `
+      <rect x="6" y="25" width="20" height="2" fill="#f0cdd8"/>
+      <rect x="6" y="12" width="20" height="11" fill="#8b5a4c"/>
+      <rect x="8" y="10" width="16" height="12" fill="#e6a96b"/>
+      <rect x="7" y="13" width="18" height="9" fill="#e6a96b"/>
+      <rect x="9" y="11" width="14" height="4" fill="#f7c88d"/>
+      <rect x="10" y="13" width="2" height="4" fill="#b5743c"/>
+      <rect x="15" y="12" width="2" height="5" fill="#b5743c"/>
+      <rect x="20" y="13" width="2" height="4" fill="#b5743c"/>
+      <rect x="12" y="6" width="2" height="3" fill="#f4b8c8"/>
+      <rect x="18" y="5" width="2" height="4" fill="#f4b8c8"/>`,
+
+    musicbox: () => `
+      <rect x="6" y="26" width="20" height="2" fill="#f0cdd8"/>
+      <rect x="6" y="12" width="18" height="12" fill="#8b5a4c"/>
+      <rect x="7" y="13" width="16" height="10" fill="#d99b72"/>
+      <rect x="8" y="14" width="14" height="3" fill="#f2c49b"/>
+      <rect x="13" y="18" width="4" height="3" fill="#ffd166"/>
+      <rect x="24" y="16" width="3" height="2" fill="#8b5a4c"/>
+      <rect x="26" y="14" width="2" height="6" fill="#ffd166"/>
+      <rect x="12" y="6" width="2" height="5" fill="#ff759f"/>
+      <rect x="14" y="6" width="4" height="2" fill="#ff759f"/>
+      <rect x="10" y="10" width="3" height="2" fill="#ff759f"/>`,
+
+    star: () => `
+      <rect x="9" y="26" width="14" height="2" fill="#f0cdd8"/>
+      <rect x="14" y="5" width="4" height="20" fill="#c48d2b"/>
+      <rect x="6" y="12" width="20" height="6" fill="#c48d2b"/>
+      <rect x="10" y="9" width="12" height="12" fill="#ffd460"/>
+      <rect x="15" y="6" width="2" height="18" fill="#ffd460"/>
+      <rect x="7" y="13" width="18" height="4" fill="#ffd460"/>
+      <rect x="13" y="11" width="6" height="6" fill="#fff6c7"/>
+      <rect x="12" y="10" width="2" height="2" fill="#ffffff"/>`
+  };
+
+  // Distribute visible jar candy slots proportionally to candyMix ({ash, mint, sky, rose, gold})
+  function buildColorSequence(totalSlots, mix) {
+    if (totalSlots <= 0) return [];
+    const keys = ["ash", "mint", "sky", "rose", "gold"];
+    if (mix && typeof mix === "object") {
+      const weights = keys.map((k) => Math.max(0, Number(mix[k]) || 0));
+      const sum = weights.reduce((a, b) => a + b, 0);
+      if (sum > 0) {
+        const counts = weights.map((w) => Math.floor((w / sum) * totalSlots));
+        let assigned = counts.reduce((a, b) => a + b, 0);
+        const order = keys
+          .map((k, i) => ({ i, rem: (weights[i] / sum) * totalSlots - counts[i], w: weights[i] }))
+          .sort((a, b) => b.rem - a.rem || b.w - a.w);
+        for (let k = 0; assigned < totalSlots && k < order.length; k++) {
+          if (order[k].w > 0) { counts[order[k].i]++; assigned++; }
+        }
+        const seq = [];
+        const layers = keys.map((k, i) => ({ k, n: counts[i] }));
+        let safety = 0;
+        while (seq.length < totalSlots && safety < 200) {
+          safety++;
+          for (const L of layers) {
+            if (L.n > 0 && seq.length < totalSlots) { seq.push(L.k); L.n--; }
+          }
+        }
+        return seq;
+      }
+    }
+    const fallback = ["ash", "mint", "sky", "rose", "mint", "sky", "rose", "gold"];
+    return Array.from({ length: totalSlots }, (_, i) => fallback[i % fallback.length]);
+  }
+
+  function renderVesselSVG(pct, mix, darkCracks, gradId) {
+    const tier = getTier(pct);
+    const fillH = Math.round((clamp(pct, 0, 100) / 100) * 46);
+    const fillY = 84 - fillH;
+    const CANDY_POS = [
+      { x: 23, y: 79 }, { x: 32, y: 80 }, { x: 42, y: 79 }, { x: 51, y: 80 }, { x: 58, y: 78 },
+      { x: 27, y: 74 }, { x: 37, y: 74 }, { x: 47, y: 74 }, { x: 55, y: 73 },
+      { x: 22, y: 70 }, { x: 32, y: 69 }, { x: 42, y: 69 }, { x: 52, y: 68 }, { x: 58, y: 66 },
+      { x: 27, y: 64 }, { x: 37, y: 63 }, { x: 47, y: 63 }, { x: 55, y: 61 },
+      { x: 23, y: 58 }, { x: 33, y: 57 }, { x: 43, y: 57 }, { x: 53, y: 55 },
+      { x: 28, y: 51 }, { x: 39, y: 50 }, { x: 49, y: 50 },
+      { x: 25, y: 44 }, { x: 37, y: 43 }, { x: 49, y: 43 }
+    ];
+    const visibleCount = pct <= 0 ? 0 : Math.max(1, Math.round((clamp(pct, 0, 100) / 100) * CANDY_POS.length));
+    const colorSeq = buildColorSequence(visibleCount, mix);
+
+    const candyMarkup = CANDY_POS.slice(0, visibleCount)
+      .map((pos, idx) => {
+        const key = colorSeq[idx] || "mint";
+        const pal = CANDY_PALETTE[key] || CANDY_PALETTE.mint;
+        const extraGlint = key === "gold" ? `<rect x="${pos.x + 2}" y="${pos.y - 3}" width="1" height="1" fill="#ffffff"/>` : "";
+        return `
+      <rect x="${pos.x}" y="${pos.y - 2}" width="2" height="6" fill="${pal.c}"/>
+      <rect x="${pos.x - 2}" y="${pos.y}" width="6" height="2" fill="${pal.c}"/>
+      <rect x="${pos.x - 1}" y="${pos.y - 1}" width="4" height="4" fill="${pal.c}"/>
+      <rect x="${pos.x}" y="${pos.y - 1}" width="2" height="2" fill="${pal.hi}"/>
+      ${extraGlint}`;
+      })
+      .join("");
+
+    const sparkles = pct >= 20 ? `
+      <g class="wv-twinkle">
+        <rect x="8" y="34" width="2" height="6" fill="#ffd97d"/>
+        <rect x="6" y="36" width="6" height="2" fill="#ffd97d"/>
+        <rect x="70" y="26" width="2" height="6" fill="#ff9ebb"/>
+        <rect x="68" y="28" width="6" height="2" fill="#ff9ebb"/>
+        <rect x="72" y="64" width="2" height="4" fill="#ffd97d"/>
+        <rect x="71" y="65" width="4" height="2" fill="#ffd97d"/>
+        <rect x="10" y="70" width="2" height="4" fill="#9ed0ff"/>
+        <rect x="9" y="71" width="4" height="2" fill="#9ed0ff"/>
+      </g>` : "";
+
+    const crackMarkup = darkCracks ? `
+      <rect x="57" y="41" width="2" height="4" fill="#6b5b7b"/>
+      <rect x="55" y="45" width="2" height="4" fill="#6b5b7b"/>
+      <rect x="57" y="49" width="2" height="3" fill="#6b5b7b"/>` : "";
+
+    return `
+    <svg class="wv-jar-svg" viewBox="0 0 82 98" width="164" height="196" shape-rendering="crispEdges" aria-label="Bình Nguyện Lực">
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${tier.liquid1}" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="${tier.liquid2}" stop-opacity="0.80"/>
+        </linearGradient>
+      </defs>
+      ${sparkles}
+      <rect x="18" y="90" width="46" height="4" fill="#f3d6e0"/>
+      <rect x="22" y="92" width="38" height="2" fill="#e6c0ce"/>
+      <rect x="29" y="6" width="24" height="10" fill="#c99364"/>
+      <rect x="31" y="4" width="20" height="2" fill="#ddb084"/>
+      <rect x="31" y="8" width="4" height="2" fill="#a87449"/>
+      <rect x="43" y="10" width="4" height="2" fill="#a87449"/>
+      <rect x="37" y="12" width="2" height="2" fill="#e8c39e"/>
+      <rect x="27" y="6" width="2" height="10" fill="#6e453b"/>
+      <rect x="53" y="6" width="2" height="10" fill="#6e453b"/>
+      <rect x="29" y="4" width="24" height="2" fill="#6e453b"/>
+      <rect x="23" y="16" width="36" height="4" fill="#e4f2f7"/>
+      <rect x="21" y="16" width="2" height="4" fill="#6e5a65"/>
+      <rect x="59" y="16" width="2" height="4" fill="#6e5a65"/>
+      <rect x="23" y="14" width="36" height="2" fill="#6e5a65"/>
+      <rect x="25" y="20" width="32" height="8" fill="#f2f9fc"/>
+      <rect x="25" y="20" width="2" height="8" fill="#6e5a65"/>
+      <rect x="55" y="20" width="2" height="8" fill="#6e5a65"/>
+      <rect x="17" y="28" width="48" height="6" fill="#f4fafd"/>
+      <rect x="15" y="34" width="52" height="52" fill="#f7fcff"/>
+      <rect x="17" y="86" width="48" height="4" fill="#e4f2f7"/>
+      ${fillH > 0 ? `<rect x="17" y="${fillY}" width="48" height="${fillH}" fill="url(#${gradId})"/><rect x="17" y="${fillY}" width="48" height="2" fill="#ffffff" fill-opacity="0.58"/>` : ""}
+      ${candyMarkup}
+      ${crackMarkup}
+      <rect x="19" y="36" width="3" height="34" fill="#ffffff" fill-opacity="0.72"/>
+      <rect x="19" y="74" width="3" height="6" fill="#ffffff" fill-opacity="0.65"/>
+      <rect x="60" y="38" width="2" height="24" fill="#d8ecf5" fill-opacity="0.7"/>
+      <rect x="17" y="26" width="8" height="2" fill="#6e5a65"/>
+      <rect x="57" y="26" width="8" height="2" fill="#6e5a65"/>
+      <rect x="15" y="28" width="2" height="6" fill="#6e5a65"/>
+      <rect x="65" y="28" width="2" height="6" fill="#6e5a65"/>
+      <rect x="13" y="34" width="2" height="50" fill="#6e5a65"/>
+      <rect x="67" y="34" width="2" height="50" fill="#6e5a65"/>
+      <rect x="15" y="84" width="2" height="4" fill="#6e5a65"/>
+      <rect x="65" y="84" width="2" height="4" fill="#6e5a65"/>
+      <rect x="17" y="88" width="48" height="2" fill="#6e5a65"/>
+      <rect x="25" y="22" width="32" height="3" fill="#b87c56"/>
+      <rect x="25" y="24" width="32" height="1" fill="#7c4e36"/>
+      <rect x="51" y="20" width="6" height="3" fill="#d99b72"/>
+      <rect x="53" y="25" width="4" height="5" fill="#b87c56"/>
+      <rect x="49" y="25" width="3" height="7" fill="#b87c56"/>
+      <rect x="53" y="30" width="2" height="4" fill="#8b5a4c"/>
+      <rect x="52" y="34" width="4" height="6" fill="#ffd166"/>
+      <rect x="50" y="36" width="8" height="2" fill="#ffd166"/>
+      <rect x="53" y="35" width="2" height="4" fill="#fff6c7"/>
+    </svg>`;
+  }
+
+  function renderCandyLegend(mix) {
+    const keys = ["ash", "mint", "sky", "rose", "gold"];
+    const active = keys.filter((k) => !mix || (Number(mix[k]) || 0) > 0);
+    const list = active.length ? active : keys;
+    return `
+      <div class="wv-legend">
+        ${list
+          .map((k) => {
+            const p = CANDY_PALETTE[k];
+            const cnt = mix && Number.isFinite(Number(mix[k])) ? ` ×${Number(mix[k])}` : "";
+            return `<span class="wv-leg-chip"><span class="wv-leg-dot" style="background:${p.c}"></span>${esc(p.label)}${esc(cnt)}</span>`;
+          })
+          .join("")}
+      </div>`;
+  }
+
+  function renderLetterCard(L) {
+    const tags = Array.isArray(L.tags) ? L.tags : [];
+    const status = L.status || "MỚI";
+    const statusClass =
+      /GẤP|NGUY|RẠN/i.test(status) ? "wv-badge-urgent" :
+      /XOA|ẤM|XONG|SÁNG/i.test(status) ? "wv-badge-done" : "wv-badge-new";
+    const bodyParagraphs = String(L.body || "")
+      .split(/\n+/)
+      .filter((p) => p.trim())
+      .map((p) => `<p class="wv-letter-p">${esc(p.trim())}</p>`)
+      .join("");
+    return `
+      <div class="wv-paper">
+        <div class="wv-paper-head">
+          <div class="wv-paper-title-wrap">
+            ${SVG_PIXEL_ENVELOPE}
+            <div>
+              <div class="wv-paper-code">${esc(L.id || "Thư #001")} · ${esc(L.city || "Trần Gian")}</div>
+              <div class="wv-paper-sender">${esc(L.sender || "Một người lạ")}</div>
+            </div>
+          </div>
+          <span class="wv-badge ${statusClass}">★ ${esc(status)}</span>
+        </div>
+        ${tags.length ? `<div class="wv-tags">${tags.map((t) => `<span class="wv-tag">#${esc(String(t).replace(/^#/, ""))}</span>`).join("")}</div>` : ""}
+        <div class="wv-letter-body">${bodyParagraphs}</div>
+        ${L.footnote ? `<div class="wv-paper-foot">${esc(L.footnote)}</div>` : ""}
+      </div>`;
+  }
+
+  // Zoomed Keepsake / Wish Candy Showcase Card (Zero HTML buttons; tap sprite to hear chime!)
+  function renderZoomShowcase(DATA) {
+    const isCandy = DATA.view === "candy";
+    const item = DATA.item || DATA.candy || {};
+    const iconKey = String(item.icon || (isCandy ? "candy_rose" : "star")).toLowerCase();
+    const spriteFn = PIXEL_ITEMS[iconKey] || PIXEL_ITEMS.star;
+    const isCrack = iconKey === "candy_crack" || String(item.delta || "").trim().startsWith("-") || item.sound === "crack";
+    const soundKind = item.sound || (isCrack ? "crack" : isCandy ? "candy" : "item");
+    const banner = item.banner || (isCrack ? "BÌNH NGUYỆN LỰC RẠN NHẸ" : isCandy ? "VIÊN NGUYỆN KẾT TỤ" : "KỶ VẬT TRẦN GIAN");
+    const tags = Array.isArray(item.tags) ? item.tags : [];
+    const glowColor = isCrack
+      ? "rgba(116,101,148,0.45)"
+      : iconKey === "candy_gold"
+        ? "rgba(255,212,96,0.72)"
+        : iconKey === "candy_sky"
+          ? "rgba(158,208,255,0.65)"
+          : iconKey === "candy_mint"
+            ? "rgba(147,229,196,0.65)"
+            : "rgba(255,158,187,0.65)";
+
+    return `
+      <div class="wv-zoom-card ${isCrack ? "wv-zoom-crack" : ""}">
+        <div class="wv-zoom-banner">${esc(banner)}</div>
+        <div class="wv-zoom-stage" data-wv-sound="${esc(soundKind)}" style="--z-glow:${glowColor}" title="Chạm nhẹ để nghe âm vang">
+          <div class="wv-zoom-halo"></div>
+          <svg class="wv-zoom-svg" viewBox="0 0 32 32" width="128" height="128" shape-rendering="crispEdges" role="img" aria-label="${esc(item.name || "Vật phẩm")}">
+            ${spriteFn()}
+          </svg>
+        </div>
+        <div class="wv-zoom-name">${esc(item.name || "Kỷ vật nhỏ")}</div>
+        ${item.from ? `<div class="wv-zoom-from">${esc(item.from)}</div>` : ""}
+        ${item.delta ? `<div class="wv-delta ${isCrack ? "wv-delta-neg" : "wv-delta-pos"}">${esc(item.delta)}</div>` : ""}
+        ${tags.length ? `<div class="wv-tags wv-tags-center">${tags.map((t) => `<span class="wv-tag">#${esc(String(t).replace(/^#/, ""))}</span>`).join("")}</div>` : ""}
+        ${item.desc ? `<div class="wv-zoom-desc">${esc(item.desc)}</div>` : ""}
+        <div class="wv-zoom-audio-tip">♪ Chạm nhẹ vào vật phẩm để nghe âm vang</div>
+      </div>`;
+  }
+
+  let styleInjected = false;
+  function ensureStyles() {
+    if (styleInjected) return;
+    styleInjected = true;
+    const st = document.createElement("style");
+    st.textContent = `
+      @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&family=Silkscreen:wght@400;700&family=Space+Mono:wght@400;700&display=swap');
+      .wv-wrap{
+        box-sizing:border-box;max-width:760px;margin:10px auto;padding:18px;border-radius:20px;
+        background-color:#fff5f8;
+        background-image:radial-gradient(#f7cedb 1.35px, transparent 1.35px), radial-gradient(#fde4ec 1.35px, #fff5f8 1.35px);
+        background-size:20px 20px;background-position:0 0, 10px 10px;
+        border:2.5px solid #f2b8c9;box-shadow:0 7px 0 #f6ccd9, 0 12px 24px rgba(145,84,104,0.12);
+        position:relative;font-family:'Quicksand', -apple-system, BlinkMacSystemFont, sans-serif;
+        color:#5a3d38;overflow:hidden;
+      }
+      .wv-wrap-compact{max-width:460px;}
+      .wv-wrap *{box-sizing:border-box;}
+      .wv-vine{position:absolute;pointer-events:none;z-index:2;image-rendering:pixelated;}
+      .wv-vine-tr{top:-4px;right:-4px;}
+      .wv-vine-bl{bottom:-4px;left:-4px;}
+      .wv-grid{position:relative;z-index:1;display:grid;gap:16px;align-items:start;}
+      .wv-grid-both{grid-template-columns:245px 1fr;}
+      .wv-grid-single{grid-template-columns:1fr;}
+      @media (max-width:640px){.wv-grid-both{grid-template-columns:1fr;}}
+      .wv-vessel-col{
+        background:rgba(255,253,249,0.93);border:2px dashed #efb8c9;border-radius:16px;
+        padding:14px 12px;text-align:center;box-shadow:inset 0 0 0 3px #fff6f9;
+      }
+      .wv-jar-stage{
+        display:inline-flex;justify-content:center;align-items:center;padding:4px 8px;cursor:pointer;
+        filter:drop-shadow(0 6px 14px var(--jar-glow, rgba(255,170,196,0.45)));
+      }
+      .wv-jar-svg{display:block;image-rendering:pixelated;}
+      @keyframes wvPulse{0%,100%{opacity:1;}50%{opacity:0.45;}}
+      .wv-twinkle{animation:wvPulse 2.4s ease-in-out infinite;}
+      .wv-vessel-title{font-family:'Silkscreen','Space Mono',monospace;font-size:13px;font-weight:700;letter-spacing:0.6px;color:#b84b6e;margin-top:4px;}
+      .wv-vessel-stat{font-family:'Space Mono',monospace;font-size:11.5px;font-weight:700;color:#6e453b;margin-top:4px;}
+      .wv-tier-pill{display:inline-block;margin-top:4px;padding:1px 10px;border-radius:999px;background:#fff0f5;border:1px solid #f4c2d2;color:#b84b6e;font-size:11px;font-weight:700;}
+      .wv-bar-track{height:10px;margin:8px 8px 6px;background:#fbe6ed;border:2px solid #8b5a4c;border-radius:4px;overflow:hidden;}
+      .wv-bar-fill{height:100%;transition:width 0.4s ease;}
+      .wv-delta{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;border:1.5px solid;}
+      .wv-delta-pos{background:#fff0f5;color:#c93d6d;border-color:#f4a2bc;}
+      .wv-delta-neg{background:#f1eef8;color:#624b7c;border-color:#c2b2d9;}
+      .wv-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:8px;}
+      .wv-leg-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:#fff8fa;border:1px solid #f1ced9;font-size:10.5px;font-weight:700;color:#78554e;}
+      .wv-leg-dot{display:inline-block;width:7px;height:7px;border:1px solid #8b5a4c;flex-shrink:0;}
+      .wv-vessel-sub{font-size:12px;color:#84615a;margin-top:7px;line-height:1.45;}
+      .wv-hist{margin-top:9px;padding-top:8px;border-top:1.5px dashed #f0cad6;text-align:left;font-size:11.5px;color:#76544d;line-height:1.45;}
+      .wv-hist-item{margin-bottom:3px;}
+      .wv-section-hdr{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:10px;padding:0 2px;}
+      .wv-hdr-main{font-family:'Silkscreen','Space Mono',monospace;font-size:14px;font-weight:700;color:#c93e6d;}
+      .wv-hdr-sub{font-size:12px;color:#916862;font-weight:600;}
+      .wv-letters-stack{display:flex;flex-direction:column;gap:12px;}
+      .wv-paper{
+        background-color:#fffdf8;
+        background-image:repeating-linear-gradient(to bottom, transparent 0px, transparent 25px, #f8e8ee 25px, #f8e8ee 26px);
+        border:2px solid #8b5a4c;border-radius:6px;padding:14px 16px;box-shadow:3px 3px 0 #e6b8c7;position:relative;
+      }
+      .wv-paper-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding-bottom:8px;border-bottom:2px dashed #efd0da;background:#fffdf8;}
+      .wv-paper-title-wrap{display:flex;align-items:center;gap:9px;}
+      .wv-env-ico{flex-shrink:0;image-rendering:pixelated;}
+      .wv-paper-code{font-family:'Space Mono',monospace;font-size:11px;font-weight:700;color:#9e6976;}
+      .wv-paper-sender{font-size:14.5px;font-weight:700;color:#5a3731;}
+      .wv-badge{font-family:'Space Mono',monospace;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;border:1.5px dashed;white-space:nowrap;}
+      .wv-badge-new{background:#fff0f5;color:#d64576;border-color:#f49bb7;}
+      .wv-badge-urgent{background:#fff1ee;color:#c2413b;border-color:#e5938d;}
+      .wv-badge-done{background:#eefaf3;color:#2f7d57;border-color:#9bd6b8;}
+      .wv-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+      .wv-tags-center{justify-content:center;margin-top:8px;margin-bottom:6px;}
+      .wv-tag{display:inline-block;padding:2px 9px;border-radius:999px;background:#fff5f8;border:1.5px solid #f4c6d5;color:#b84c70;font-size:11px;font-weight:700;}
+      .wv-letter-body{font-family:'Space Mono','Quicksand',monospace;font-size:13px;line-height:26px;color:#4b322d;padding:2px 0;}
+      .wv-letter-p{margin:0 0 8px 0;}
+      .wv-letter-p:last-child{margin-bottom:0;}
+      .wv-paper-foot{margin-top:8px;padding-top:6px;border-top:1.5px dotted #e7c5d0;font-size:11.5px;font-style:italic;color:#8d645d;}
+      .wv-footer-hint{
+        position:relative;z-index:1;margin-top:14px;padding:8px 12px;border-radius:999px;
+        background:#fffafd;border:1.5px dashed #efb8c9;text-align:center;font-family:'Space Mono',monospace;font-size:11px;color:#9e5a70;
+      }
+      /* Zoomed Item & Candy Showcase */
+      @keyframes wvZoomIn{
+        0%{transform:scale(0.55);opacity:0;}
+        65%{transform:scale(1.08);opacity:1;}
+        100%{transform:scale(1);opacity:1;}
+      }
+      @keyframes wvFloat{
+        0%,100%{transform:translateY(0px);}
+        50%{transform:translateY(-5px);}
+      }
+      @keyframes wvBounceTap{
+        0%{transform:scale(1);}
+        35%{transform:scale(1.18) rotate(-3deg);}
+        70%{transform:scale(0.95) rotate(2deg);}
+        100%{transform:scale(1);}
+      }
+      .wv-zoom-card{
+        position:relative;z-index:1;background:rgba(255,253,249,0.95);
+        border:2px solid #8b5a4c;border-radius:14px;padding:18px 18px 14px;
+        text-align:center;box-shadow:4px 4px 0 #e6b8c7;
+        animation:wvZoomIn 0.45s cubic-bezier(0.22,1,0.36,1) both;
+      }
+      .wv-zoom-crack{border-color:#6b5b7b;box-shadow:4px 4px 0 #cfc3df;}
+      .wv-zoom-banner{
+        font-family:'Silkscreen','Space Mono',monospace;font-size:12px;font-weight:700;
+        letter-spacing:1px;color:#c93e6d;margin-bottom:10px;
+      }
+      .wv-zoom-crack .wv-zoom-banner{color:#624b7c;}
+      .wv-zoom-stage{
+        position:relative;display:inline-flex;justify-content:center;align-items:center;
+        width:154px;height:154px;border-radius:50%;cursor:pointer;user-select:none;
+        background:radial-gradient(circle, rgba(255,255,255,0.96) 35%, rgba(255,232,240,0.65) 100%);
+        border:2px dashed #f0b6c8;margin:2px auto 10px;
+        transition:transform 0.18s ease;
+      }
+      .wv-zoom-stage:hover{transform:scale(1.04);}
+      .wv-zoom-halo{
+        position:absolute;inset:12px;border-radius:50%;
+        background:radial-gradient(circle, var(--z-glow, rgba(255,158,187,0.6)) 0%, transparent 72%);
+        pointer-events:none;
+      }
+      .wv-zoom-svg{
+        position:relative;z-index:1;display:block;image-rendering:pixelated;
+        animation:wvFloat 2.8s ease-in-out infinite;
+        filter:drop-shadow(0 5px 8px rgba(139,90,76,0.22));
+      }
+      .wv-zoom-stage.wv-tapped .wv-zoom-svg{animation:wvBounceTap 0.42s ease;}
+      .wv-zoom-name{font-family:'Silkscreen','Space Mono',monospace;font-size:14.5px;font-weight:700;color:#5a3731;}
+      .wv-zoom-from{font-size:12px;font-weight:700;color:#9e6976;margin-top:3px;}
+      .wv-zoom-desc{
+        margin-top:10px;padding:10px 12px;border-radius:8px;background:#fff8fa;
+        border:1.5px dashed #efd0da;font-family:'Space Mono','Quicksand',monospace;
+        font-size:12.5px;line-height:1.65;color:#4b322d;text-align:left;
+      }
+      .wv-zoom-audio-tip{
+        margin-top:10px;font-family:'Space Mono',monospace;font-size:10.5px;color:#a86b7d;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  let uid = 0;
+  function mountWishVessel(rootEl, DATA) {
+    if (!rootEl || !DATA) return;
+    ensureStyles();
+    const gradId = `wvLiq_${++uid}`;
+    const view = DATA.view || "both";
+
+    if (view === "item" || view === "candy") {
+      rootEl.innerHTML = `
+        <div class="wv-wrap wv-wrap-compact">
+          ${SVG_VINE_TR}
+          ${SVG_VINE_BL}
+          ${renderZoomShowcase(DATA)}
+        </div>`;
+      const stage = rootEl.querySelector("[data-wv-sound]");
+      if (stage) {
+        stage.addEventListener("click", () => {
+          const kind = stage.getAttribute("data-wv-sound") || "item";
+          playWishSound(kind);
+          stage.classList.remove("wv-tapped");
+          void stage.offsetWidth;
+          stage.classList.add("wv-tapped");
+        });
+      }
+      return;
+    }
+
+    const vessel = DATA.vessel || {};
+    const maxCandies = Number.isFinite(Number(vessel.maxCandies)) && Number(vessel.maxCandies) > 0 ? Number(vessel.maxCandies) : 1000;
+    const candies = clamp(vessel.candies ?? 0, 0, maxCandies);
+    const pct = Number.isFinite(Number(vessel.pct))
+      ? clamp(vessel.pct, 0, 100)
+      : Math.round((candies / maxCandies) * 1000) / 10;
+    const delta = vessel.delta || "";
+    const deltaNeg = String(delta).trim().startsWith("-");
+    const tier = getTier(pct);
+    const history = Array.isArray(vessel.history) ? vessel.history : [];
+    const candyMix = vessel.candyMix || null;
+
+    const letters = Array.isArray(DATA.letters) && DATA.letters.length
+      ? DATA.letters
+      : DATA.letter
+        ? [DATA.letter]
+        : [];
+
+    const vesselPanel = `
+      <div class="wv-vessel-col">
+        <div class="wv-jar-stage" data-wv-sound="${deltaNeg ? "crack" : "candy"}" style="--jar-glow:${tier.glow}" title="Chạm nhẹ vào bình để nghe tiếng kẹo">
+          ${renderVesselSVG(pct, candyMix, deltaNeg || pct < 15, gradId)}
+        </div>
+        <div class="wv-vessel-title">BÌNH NGUYỆN LỰC</div>
+        <div class="wv-vessel-stat">[${candies} / ${maxCandies} Viên] · ${pct}%</div>
+        <div class="wv-tier-pill">${esc(vessel.tierLabel || tier.name)}</div>
+        <div class="wv-bar-track">
+          <div class="wv-bar-fill" style="width:${clamp(pct, 0, 100)}%;background:linear-gradient(90deg,${tier.liquid1},${tier.liquid2})"></div>
+        </div>
+        ${delta ? `<div class="wv-delta ${deltaNeg ? "wv-delta-neg" : "wv-delta-pos"}">${esc(delta)}</div>` : ""}
+        ${renderCandyLegend(candyMix)}
+        <div class="wv-vessel-sub">${esc(vessel.note || tier.sub)}</div>
+        ${history.length ? `<div class="wv-hist">${history.slice(0, 3).map((h) => `<div class="wv-hist-item">• ${esc(h)}</div>`).join("")}</div>` : ""}
+      </div>`;
+
+    const lettersPanel = `
+      <div class="wv-letters-col">
+        <div class="wv-section-hdr">
+          <span class="wv-hdr-main">${esc(DATA.heading || "Hộp Thư Nguyện Lực")}</span>
+          ${DATA.subtitle ? `<span class="wv-hdr-sub">${esc(DATA.subtitle)}</span>` : ""}
+        </div>
+        <div class="wv-letters-stack">
+          ${letters.map(renderLetterCard).join("")}
+        </div>
+      </div>`;
+
+    const cmdHint = DATA.hint || "Gõ /descend [#ID] để giáng trần · /nudge [#ID] để đổi duyên phận · /vessel để soi bình";
+    const bodyHtml =
+      view === "vessel"
+        ? `<div class="wv-grid wv-grid-single">${vesselPanel}</div>`
+        : view === "letter"
+          ? `<div class="wv-grid wv-grid-single">${lettersPanel}</div>`
+          : `<div class="wv-grid wv-grid-both">${vesselPanel}${lettersPanel}</div>`;
+
+    rootEl.innerHTML = `
+      <div class="wv-wrap">
+        ${SVG_VINE_TR}
+        ${SVG_VINE_BL}
+        ${bodyHtml}
+        <div class="wv-footer-hint">${esc(cmdHint)}</div>
+      </div>`;
+
+    const jarStage = rootEl.querySelector("[data-wv-sound]");
+    if (jarStage) {
+      jarStage.addEventListener("click", () => {
+        playWishSound(jarStage.getAttribute("data-wv-sound") || "candy");
+      });
+    }
+  }
+
+  window.renderWishVessel = mountWishVessel;
+  if (DEFAULT_ROOT && DEFAULT_DATA) {
+    mountWishVessel(DEFAULT_ROOT, DEFAULT_DATA);
+  }
+})();
