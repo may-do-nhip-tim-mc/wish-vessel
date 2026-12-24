@@ -198,6 +198,52 @@
     <rect x="11" y="10" width="2" height="2" fill="#ff759f"/>
   </svg>`;
 
+  const SVG_PIXEL_ENVELOPE_SCORCHED = `
+  <svg class="wv-env-ico" viewBox="0 0 24 20" width="28" height="24" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="2" y="5" width="20" height="13" fill="#f2ebe7"/>
+    <rect x="4" y="3" width="16" height="4" fill="#6b5c6e"/>
+    <rect x="7" y="1" width="10" height="3" fill="#524557"/>
+    <rect x="5" y="4" width="14" height="7" fill="#faf4f0"/>
+    <rect x="7" y="6" width="8" height="1" fill="#8f7e8a"/>
+    <rect x="7" y="8" width="6" height="1" fill="#8f7e8a"/>
+    <!-- Charred dark border & singed corner bites -->
+    <rect x="1" y="5" width="1" height="13" fill="#2d2430"/>
+    <rect x="22" y="5" width="1" height="13" fill="#2d2430"/>
+    <rect x="2" y="18" width="20" height="1" fill="#2d2430"/>
+    <rect x="2" y="5" width="2" height="1" fill="#2d2430"/>
+    <rect x="20" y="5" width="2" height="1" fill="#2d2430"/>
+    <rect x="4" y="3" width="1" height="2" fill="#2d2430"/>
+    <rect x="19" y="3" width="1" height="2" fill="#2d2430"/>
+    <rect x="6" y="1" width="12" height="1" fill="#2d2430"/>
+    <rect x="2" y="15" width="3" height="3" fill="#3c3040"/>
+    <rect x="19" y="5" width="3" height="3" fill="#3c3040"/>
+    <rect x="20" y="7" width="1" height="1" class="wv-ember" fill="#e86f4c"/>
+    <rect x="3" y="16" width="1" height="1" class="wv-ember" fill="#f08c55"/>
+    <rect x="3" y="7" width="2" height="1" fill="#5e4d5c"/>
+    <rect x="5" y="8" width="2" height="1" fill="#5e4d5c"/>
+    <rect x="7" y="9" width="2" height="1" fill="#5e4d5c"/>
+    <rect x="9" y="10" width="6" height="1" fill="#5e4d5c"/>
+    <rect x="15" y="9" width="2" height="1" fill="#5e4d5c"/>
+    <rect x="17" y="8" width="2" height="1" fill="#5e4d5c"/>
+    <rect x="19" y="7" width="2" height="1" fill="#5e4d5c"/>
+    <rect x="11" y="10" width="2" height="2" fill="#9e2a3b"/>
+  </svg>`;
+
+  const SVG_SCORCH_CORNER = `
+  <svg class="wv-scorch-corner" viewBox="0 0 28 24" width="34" height="29" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="18" y="0" width="10" height="4" fill="#2d2430"/>
+    <rect x="22" y="4" width="6" height="6" fill="#2d2430"/>
+    <rect x="24" y="10" width="4" height="6" fill="#3c3040"/>
+    <rect x="14" y="0" width="4" height="2" fill="#4f4054"/>
+    <rect x="16" y="2" width="4" height="3" fill="#4f4054"/>
+    <rect x="20" y="5" width="3" height="4" fill="#5e4c63"/>
+    <rect x="22" y="10" width="2" height="4" fill="#6b5870"/>
+    <rect x="24" y="16" width="2" height="4" fill="#7d6982"/>
+    <rect x="18" y="2" width="2" height="2" class="wv-ember" fill="#e86f4c"/>
+    <rect x="23" y="9" width="2" height="2" class="wv-ember" fill="#f5a25d"/>
+    <rect x="25" y="15" width="1" height="2" class="wv-ember" fill="#d9534f"/>
+  </svg>`;
+
   // ============================================================================
   // 18 HANDCRAFTED PIXEL-ART SPRITES (32x32 grid, zoomed cleanly for Item/Candy!)
   // ============================================================================
@@ -648,7 +694,9 @@
   function renderLetterCard(L) {
     const tags = Array.isArray(L.tags) ? L.tags : [];
     const status = L.status || "MỚI";
+    const isScorched = Boolean(L.scorched) || /CHÁY|VIỀN ĐEN|CƯỢC|HENRIK|ĐỌA/i.test(status) || tags.some((t) => /cháy xém|viền đen|kèo cược/i.test(String(t)));
     const statusClass =
+      isScorched ? "wv-badge-scorched" :
       /GẤP|NGUY|RẠN/i.test(status) ? "wv-badge-urgent" :
       /XOA|ẤM|XONG|SÁNG/i.test(status) ? "wv-badge-done" : "wv-badge-new";
     const bodyParagraphs = String(L.body || "")
@@ -657,18 +705,19 @@
       .map((p) => `<p class="wv-letter-p">${esc(p.trim())}</p>`)
       .join("");
     return `
-      <div class="wv-paper">
+      <div class="wv-paper${isScorched ? " wv-paper-scorched" : ""}">
+        ${isScorched ? SVG_SCORCH_CORNER : ""}
         <div class="wv-paper-head">
           <div class="wv-paper-title-wrap">
-            ${SVG_PIXEL_ENVELOPE}
+            ${isScorched ? SVG_PIXEL_ENVELOPE_SCORCHED : SVG_PIXEL_ENVELOPE}
             <div>
               <div class="wv-paper-code">${esc(L.id || "Nguyện #001")} · ${esc(L.city || "Trần Gian")}</div>
               <div class="wv-paper-sender">${esc(L.sender || "Một người lạ")}</div>
             </div>
           </div>
-          <span class="wv-badge ${statusClass}">★ ${esc(status)}</span>
+          <span class="wv-badge ${statusClass}">${isScorched ? "✦" : "★"} ${esc(status)}</span>
         </div>
-        ${tags.length ? `<div class="wv-tags">${tags.map((t) => `<span class="wv-tag">#${esc(String(t).replace(/^#/, ""))}</span>`).join("")}</div>` : ""}
+        ${tags.length ? `<div class="wv-tags">${tags.map((t) => `<span class="wv-tag${isScorched ? " wv-tag-scorched" : ""}">#${esc(String(t).replace(/^#/, ""))}</span>`).join("")}</div>` : ""}
         <div class="wv-letter-body">${bodyParagraphs}</div>
         ${L.footnote ? `<div class="wv-paper-foot">${esc(L.footnote)}</div>` : ""}
       </div>`;
@@ -859,6 +908,22 @@
       .wv-badge-new{background:#fff0f5;color:#d64576;border-color:#f49bb7;}
       .wv-badge-urgent{background:#fff1ee;color:#c2413b;border-color:#e5938d;}
       .wv-badge-done{background:#eefaf3;color:#2f7d57;border-color:#9bd6b8;}
+      .wv-badge-scorched{background:#2d2430;color:#f5c2a8;border-color:#8a5258;}
+      .wv-paper-scorched{
+        background-color:#f6f0ec;
+        background-image:repeating-linear-gradient(to bottom, transparent 0px, transparent 25px, #e7dce0 25px, #e7dce0 26px);
+        border:2.5px solid #352938;
+        box-shadow:3px 3px 0 #8a798f, inset 0 0 18px rgba(45,36,48,0.14);
+        overflow:hidden;
+      }
+      .wv-paper-scorched .wv-paper-head{background:#f6f0ec;border-bottom-color:#c8b6c2;}
+      .wv-paper-scorched .wv-paper-code{color:#6a5263;}
+      .wv-paper-scorched .wv-paper-sender{color:#2f222c;}
+      .wv-paper-scorched .wv-paper-foot{border-top-color:#c2aeb9;color:#68515c;}
+      .wv-tag-scorched{background:#ebe2e6;border-color:#a68e9c;color:#4f3644;}
+      .wv-scorch-corner{position:absolute;top:0;right:0;pointer-events:none;z-index:2;image-rendering:pixelated;}
+      @keyframes wvEmber{0%,100%{opacity:0.95;}50%{opacity:0.35;}}
+      .wv-ember{animation:wvEmber 2.1s ease-in-out infinite;}
       .wv-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
       .wv-tags-center{justify-content:center;margin-top:8px;margin-bottom:6px;}
       .wv-tag{display:inline-block;padding:2px 9px;border-radius:999px;background:#fff5f8;border:1.5px solid #f4c6d5;color:#b84c70;font-size:11px;font-weight:700;}
@@ -1022,7 +1087,7 @@
         </div>
       </div>`;
 
-    const cmdHint = DATA.hint || "Gõ /letters để mở lời nguyện cầu · /descend [#ID] để giáng trần · /omen [#ID] để gửi điềm trời";
+    const cmdHint = DATA.hint || "Gõ /letters để mở lời nguyện cầu · /descend [#ID] để giáng trần · /vessel để soi bình";
     const bodyHtml =
       view === "vessel"
         ? `<div class="wv-grid wv-grid-single">${vesselPanel}</div>`
