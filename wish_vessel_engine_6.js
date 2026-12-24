@@ -83,7 +83,7 @@
     { min: 20,  max: 39,  name: "Đốm Lửa Mỏng",        sub: "Vài mảnh thiện ý vừa nhóm lên",          liquid1: "#d6a4c4", liquid2: "#9f87c4", glow: "rgba(199,151,196,0.40)" },
     { min: 40,  max: 59,  name: "Sương Sớm Ấm",        sub: "Hơi ấm nhân gian bắt đầu lan ra",        liquid1: "#f9b4c8", liquid2: "#d8a8e8", glow: "rgba(249,172,200,0.48)" },
     { min: 60,  max: 79,  name: "Nắng Chiều Dịu",      sub: "Nguyện lực ấm áp đang chảy đều",         liquid1: "#ff9ebb", liquid2: "#ffd98e", glow: "rgba(255,170,196,0.58)" },
-    { min: 80,  max: 99,  name: "Trời Sao Rạng",       sub: "Ngàn viên nguyện sáng rực trong bình",   liquid1: "#ff8fb8", liquid2: "#ffe68a", glow: "rgba(255,198,138,0.68)" },
+    { min: 80,  max: 99,  name: "Trời Sao Rạng",       sub: "Ngàn viên kẹo nguyện ước sáng rực trong bình",   liquid1: "#ff8fb8", liquid2: "#ffe68a", glow: "rgba(255,198,138,0.68)" },
     { min: 100, max: 999, name: "Bình Tràn Nguyện Ước", sub: "Thế gian dịu lại dưới ánh sáng tròn đầy", liquid1: "#ff7aa8", liquid2: "#fff09c", glow: "rgba(255,222,130,0.80)" }
   ];
 
@@ -662,7 +662,7 @@
           <div class="wv-paper-title-wrap">
             ${SVG_PIXEL_ENVELOPE}
             <div>
-              <div class="wv-paper-code">${esc(L.id || "Thư #001")} · ${esc(L.city || "Trần Gian")}</div>
+              <div class="wv-paper-code">${esc(L.id || "Nguyện #001")} · ${esc(L.city || "Trần Gian")}</div>
               <div class="wv-paper-sender">${esc(L.sender || "Một người lạ")}</div>
             </div>
           </div>
@@ -682,7 +682,7 @@
     const spriteFn = PIXEL_ITEMS[iconKey] || PIXEL_ITEMS.star;
     const isCrack = iconKey === "candy_crack" || String(item.delta || "").trim().startsWith("-") || item.sound === "crack";
     const soundKind = item.sound || (isCrack ? "crack" : isCandy ? "candy" : "item");
-    const banner = item.banner || (isCrack ? "BÌNH NGUYỆN LỰC RẠN NHẸ" : isCandy ? "VIÊN NGUYỆN KẾT TỤ" : "KỶ VẬT TRẦN GIAN");
+    const banner = item.banner || (isCrack ? "BÌNH NGUYỆN LỰC RẠN NHẸ" : isCandy ? "VIÊN KẸO NGUYỆN ƯỚC KẾT TỤ" : "KỶ VẬT TRẦN GIAN");
     const tags = Array.isArray(item.tags) ? item.tags : [];
     const glowColor = isCrack
       ? "rgba(116,101,148,0.45)"
@@ -1000,7 +1000,7 @@
         </div>
         ${jarTip ? `<div class="wv-jar-fx-tip">${esc(jarTip)}</div>` : ""}
         <div class="wv-vessel-title">BÌNH NGUYỆN LỰC</div>
-        <div class="wv-vessel-stat">[${candies} / ${maxCandies} Viên] · ${pct}%</div>
+        <div class="wv-vessel-stat">[${candies} / ${maxCandies} Viên Kẹo] · ${pct}%</div>
         <div class="wv-tier-pill">${esc(vessel.tierLabel || tier.name)}</div>
         <div class="wv-bar-track">
           <div class="wv-bar-fill" style="width:${clamp(pct, 0, 100)}%;background:linear-gradient(90deg,${tier.liquid1},${tier.liquid2})"></div>
@@ -1014,7 +1014,7 @@
     const lettersPanel = `
       <div class="wv-letters-col">
         <div class="wv-section-hdr">
-          <span class="wv-hdr-main">${esc(DATA.heading || "Hộp Thư Nguyện Lực")}</span>
+          <span class="wv-hdr-main">${esc(DATA.heading || "Lời Nguyện Cầu Trần Gian")}</span>
           ${DATA.subtitle ? `<span class="wv-hdr-sub">${esc(DATA.subtitle)}</span>` : ""}
         </div>
         <div class="wv-letters-stack">
@@ -1022,7 +1022,7 @@
         </div>
       </div>`;
 
-    const cmdHint = DATA.hint || "Gõ /descend [#ID] để giáng trần · /omen [#ID] để gửi điềm trời · /vessel để soi bình";
+    const cmdHint = DATA.hint || "Gõ /letters để mở lời nguyện cầu · /descend [#ID] để giáng trần · /omen [#ID] để gửi điềm trời";
     const bodyHtml =
       view === "vessel"
         ? `<div class="wv-grid wv-grid-single">${vesselPanel}</div>`
