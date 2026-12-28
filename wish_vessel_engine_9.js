@@ -96,7 +96,10 @@
     gold: { c: "#ffd460", hi: "#fff9d6", rim: "#c48d2b", label: "Vàng Sao" }
   };
 
-  const getTier = (pct) => TIERS.find((t) => pct >= t.min && pct <= t.max) || TIERS[0];
+  const getTier = (pct) => {
+    const p = Math.floor(clamp(pct, 0, 100));
+    return TIERS.find((t) => p >= t.min && p <= t.max) || TIERS[0];
+  };
 
   // Pixel floral vines
   const SVG_VINE_TR = `
@@ -695,10 +698,12 @@
     const tags = Array.isArray(L.tags) ? L.tags : [];
     const status = L.status || "MỚI";
     const isScorched = Boolean(L.scorched) || /CHÁY|VIỀN ĐEN|CƯỢC|HENRIK|ĐỌA/i.test(status) || tags.some((t) => /cháy xém|viền đen|kèo cược/i.test(String(t)));
+    const isClaimed = /ĐÃ NHẬN|ĐỒNG NGHIỆP|ĐANG XỬ LÝ/i.test(status);
     const statusClass =
       isScorched ? "wv-badge-scorched" :
       /GẤP|NGUY|RẠN/i.test(status) ? "wv-badge-urgent" :
-      /XOA|ẤM|XONG|SÁNG/i.test(status) ? "wv-badge-done" : "wv-badge-new";
+      /XOA|ẤM|XONG|SÁNG/i.test(status) ? "wv-badge-done" :
+      isClaimed ? "wv-badge-claimed" : "wv-badge-new";
     const bodyParagraphs = String(L.body || "")
       .split(/\n+/)
       .filter((p) => p.trim())
@@ -715,7 +720,7 @@
               <div class="wv-paper-sender">${esc(L.sender || "Một người lạ")}</div>
             </div>
           </div>
-          <span class="wv-badge ${statusClass}">${isScorched ? "✦" : "★"} ${esc(status)}</span>
+          <span class="wv-badge ${statusClass}">${isScorched ? "✦" : isClaimed ? "○" : "★"} ${esc(status)}</span>
         </div>
         ${tags.length ? `<div class="wv-tags">${tags.map((t) => `<span class="wv-tag${isScorched ? " wv-tag-scorched" : ""}">#${esc(String(t).replace(/^#/, ""))}</span>`).join("")}</div>` : ""}
         <div class="wv-letter-body">${bodyParagraphs}</div>
@@ -908,6 +913,7 @@
       .wv-badge-new{background:#fff0f5;color:#d64576;border-color:#f49bb7;}
       .wv-badge-urgent{background:#fff1ee;color:#c2413b;border-color:#e5938d;}
       .wv-badge-done{background:#eefaf3;color:#2f7d57;border-color:#9bd6b8;}
+      .wv-badge-claimed{background:#f2f4f8;color:#6c768d;border-color:#c3cadb;}
       .wv-badge-scorched{background:#2d2430;color:#f5c2a8;border-color:#8a5258;}
       .wv-paper-scorched{
         background-color:#f6f0ec;
@@ -1061,7 +1067,7 @@
     const vesselPanel = `
       <div class="wv-vessel-col${colFxClass}">
         <div class="wv-jar-stage" data-wv-sound="${jarSound}" data-wv-fx="${fx}" style="--jar-glow:${fx === "crack" ? "rgba(107,91,123,0.42)" : fx === "heal" ? "rgba(255,212,96,0.72)" : tier.glow}" title="Chạm nhẹ vào bình để nghe âm vang & phát lại hiệu ứng">
-          ${renderVesselSVG(pct, candyMix, Boolean(vessel.cracked) || deltaNeg || pct < 15, gradId, fx)}
+          ${renderVesselSVG(pct, candyMix, Boolean(vessel.cracked) || deltaNeg || pct < 8, gradId, fx)}
         </div>
         ${jarTip ? `<div class="wv-jar-fx-tip">${esc(jarTip)}</div>` : ""}
         <div class="wv-vessel-title">BÌNH NGUYỆN LỰC</div>
